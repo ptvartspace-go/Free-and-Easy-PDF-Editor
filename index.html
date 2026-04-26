@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDF Editor</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f5f4f1;
+    --surface: #ffffff;
+    --surface2: #f0ede8;
+    --border: rgba(0,0,0,0.1);
+    --border2: rgba(0,0,0,0.18);
+    --text: #1a1917;
+    --text2: #6b6860;
+    --text3: #9e9b94;
+    --accent: #2563eb;
+    --accent-bg: #eff6ff;
+    --accent-light: rgba(37,99,235,0.12);
+    --green: #16a34a;
+    --green-bg: #f0fdf4;
+    --red: #dc2626;
+    --red-bg: #fef2f2;
+    --radius: 8px;
+    --radius-lg: 12px;
+    --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 4px 16px rgba(0,0,0,0.06);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1917;
+      --surface: #242320;
+      --surface2: #2d2c28;
+      --border: rgba(255,255,255,0.08);
+      --border2: rgba(255,255,255,0.14);
+      --text: #f0ede8;
+      --text2: #9e9b94;
+      --text3: #6b6860;
+      --accent: #3b82f6;
+      --accent-bg: #1e3a5f;
+      --accent-light: rgba(59,130,246,0.15);
+      --green: #22c55e;
+      --green-bg: #052e16;
+      --red: #f87171;
+      --red-bg: #2d0a0a;
+    }
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  #header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  #header h1 { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; margin-right: 4px; white-space: nowrap; }
+
+  .sep { width: 1px; height: 22px; background: var(--border2); margin: 0 2px; flex-shrink: 0; }
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-family: inherit;
+    padding: 5px 11px;
+    border: 1px solid var(--border2);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    transition: background 0.12s, opacity 0.12s;
+    white-space: nowrap;
+    line-height: 1;
+  }
+  button:hover:not(:disabled) { background: var(--surface2); }
+  button:active:not(:disabled) { transform: scale(0.97); }
+  button:disabled { opacity: 0.35; cursor: not-allowed; }
+  button.primary { background: var(--text); color: var(--surface); border-color: transparent; font-weight: 500; }
+  button.primary:hover:not(:disabled) { opacity: 0.85; background: var(--text); }
+  button.success { background: var(--green); color: #fff; border-color: transparent; font-weight: 500; }
+  button.success:hover:not(:disabled) { opacity: 0.88; background: var(--green); }
+  button.danger { color: var(--red); border-color: var(--red); background: transparent; }
+  button.danger:hover:not(:disabled) { background: var(--red-bg); }
+
+  #status { font-size: 12px; color: var(--text3); margin-left: auto; }
+  #page-info { font-size: 12px; color: var(--text2); white-space: nowrap; }
+  #sel-info { font-size: 12px; color: var(--accent); font-weight: 500; white-space: nowrap; }
+
+  #main { display: flex; flex: 1; overflow: hidden; }
+
+  #sidebar {
+    width: var(--sidebar-w, 152px);
+    flex-shrink: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 10px 8px 16px;
+    background: var(--surface2);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    scrollbar-width: thin;
+    outline: none;
+    transition: width 0.18s ease;
+  }
+  #sidebar::-webkit-scrollbar { width: 4px; }
+  #sidebar::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 4px; }
+
+  .doc-label {
+    font-size: 10px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase;
+    padding: 6px 4px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .doc-label:first-child { padding-top: 2px; }
+
+  .thumb-wrap {
+    position: relative;
+    border-radius: 6px;
+    border: 2px solid transparent;
+    overflow: hidden;
+    background: var(--surface);
+    cursor: pointer;
+    transition: border-color 0.1s, box-shadow 0.1s, background 0.1s;
+    box-shadow: var(--shadow);
+    flex-shrink: 0;
+  }
+  .thumb-wrap:hover { border-color: var(--border2); }
+  .thumb-wrap.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-light); }
+  .thumb-wrap.in-selection { border-color: var(--accent); background: var(--accent-bg); box-shadow: 0 0 0 2px var(--accent-light); }
+  .thumb-wrap.drag-over { border-color: var(--green); background: var(--green-bg); }
+  .thumb-wrap.dragging { opacity: 0.35; }
+  .thumb-wrap canvas { width: 100%; display: block; pointer-events: none; }
+  .thumb-num { font-size: 10px; text-align: center; padding: 2px 0 4px; color: var(--text3); pointer-events: none; }
+
+  .doc-badge {
+    position: absolute; top: 4px; left: 4px;
+    font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 3px; color: #fff;
+    letter-spacing: 0.02em; pointer-events: none;
+  }
+
+  .check-mark {
+    position: absolute; top: 4px; right: 4px;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; transition: opacity 0.1s; pointer-events: none;
+  }
+  .thumb-wrap.in-selection .check-mark { opacity: 1; }
+  .check-mark::after {
+    content: ''; width: 8px; height: 5px;
+    border-left: 2px solid #fff; border-bottom: 2px solid #fff;
+    transform: rotate(-45deg) translate(0px, -1px);
+  }
+
+  #viewer {
+    flex: 1; overflow: auto; display: flex;
+    align-items: flex-start; justify-content: center;
+    padding: 24px; scrollbar-width: thin;
+  }
+  #viewer::-webkit-scrollbar { width: 6px; }
+  #viewer::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 4px; }
+
+  #page-canvas {
+    border: 1px solid var(--border2); box-shadow: var(--shadow);
+    background: #fff; max-width: 100%; display: none; border-radius: 2px;
+  }
+
+  #drop-zone {
+    flex: 1; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 12px; cursor: pointer;
+    border-radius: var(--radius-lg); border: 2px dashed var(--border2);
+    transition: background 0.15s, border-color 0.15s; min-height: 300px; width: 100%;
+  }
+  #drop-zone:hover, #drop-zone.dragover { background: var(--accent-bg); border-color: var(--accent); }
+  #drop-zone svg { opacity: 0.25; }
+  #drop-zone p { font-size: 15px; color: var(--text2); font-weight: 500; }
+  #drop-zone small { font-size: 13px; color: var(--text3); }
+
+  #hint-bar {
+    padding: 5px 16px; font-size: 11px; color: var(--text3);
+    background: var(--surface); border-top: 1px solid var(--border);
+    flex-shrink: 0; display: flex; gap: 16px; flex-wrap: wrap;
+  }
+  #hint-bar span { white-space: nowrap; }
+
+  input[type=file] { display: none; }
+
+  /* Force Ko-fi floating button to bottom-right */
+  iframe[id^="kofi-widget-overlay"],
+  div[id^="kofi-widget-overlay"] {
+    left: auto !important;
+    right: 16px !important;
+    bottom: 16px !important;
+  }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <h1>PDF Editor</h1>
+  <button id="btn-open">
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5A1.5 1.5 0 013.5 3h3l2 2h4A1.5 1.5 0 0114 6.5V12a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 12V4.5z"/></svg>
+    Open PDF
+  </button>
+  <button class="success" id="btn-merge">
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="3" x2="8" y2="13"/><line x1="3" y1="8" x2="13" y2="8"/></svg>
+    Merge PDF
+  </button>
+  <div class="sep"></div>
+  <button id="btn-rot-left" disabled>
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8a4.5 4.5 0 108-2.9"/><path d="M8 2l-2.5 3L8 8"/></svg>
+    Rotate L
+  </button>
+  <button id="btn-rot-right" disabled>
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 8a4.5 4.5 0 11-8-2.9"/><path d="M8 2l2.5 3L8 8"/></svg>
+    Rotate R
+  </button>
+  <button class="danger" id="btn-delete" disabled>
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="3" x2="13" y2="13"/><line x1="13" y1="3" x2="3" y2="13"/></svg>
+    Delete
+  </button>
+  <div class="sep"></div>
+  <button id="btn-move-up" disabled>↑ Up</button>
+  <button id="btn-move-down" disabled>↓ Down</button>
+  <div class="sep"></div>
+  <div style="position:relative;display:inline-flex;" id="save-group">
+    <button class="primary" id="btn-save" disabled style="border-radius:var(--radius) 0 0 var(--radius);border-right:0;">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v8M4.5 7.5L8 11l3.5-3.5"/><path d="M3 13h10"/></svg>
+      Save PDF
+    </button>
+    <button class="primary" id="btn-save-as" disabled style="border-radius:0 var(--radius) var(--radius) 0;padding:5px 7px;border-left:1px solid rgba(255,255,255,0.2);" title="Save As…">
+      <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>
+    </button>
+  </div>
+  <span id="sel-info"></span>
+  <span id="page-info"></span>
+  <span id="status"></span>
+</div>
+
+<div id="main">
+  <div id="sidebar" tabindex="0"></div>
+  <div id="viewer">
+    <div id="drop-zone">
+      <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
+        <rect x="9" y="5" width="30" height="40" rx="4" stroke="currentColor" stroke-width="2.5"/>
+        <path d="M30 5v12h9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M19 32l7-9 7 9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <line x1="26" y1="23" x2="26" y2="38" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+      <p>Drop PDFs here or click to open</p>
+      <small>Merge, reorder, rotate, delete — then save</small>
+      <button id="btn-open2" style="margin-top:4px;font-size:13px;padding:7px 16px;">Choose file</button>
+    </div>
+    <canvas id="page-canvas"></canvas>
+  </div>
+</div>
+
+<div id="hint-bar">
+  <span>Click — select</span>
+  <span>Ctrl+Click — add/remove</span>
+  <span>Shift+Click — range select</span>
+  <span>Ctrl+A — select all</span>
+  <span>Scroll — navigate pages</span>
+  <span>Ctrl+Scroll over sidebar — resize thumbnails</span>
+  <span>Delete key — delete selected</span>
+  <span style="margin-left:auto;">Feedback: <a href="mailto:ptv.artspace@gmail.com" style="color:var(--accent);text-decoration:none;">ptv.artspace@gmail.com</a></span>
+</div>
+
+<input type="file" id="file-input" accept=".pdf">
+<input type="file" id="merge-input" accept=".pdf" multiple>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+// CMap files are required for Japanese/Chinese/Korean text rendering
+const CMAP_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/';
+const STANDARD_FONT_DATA_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/';
+
+const DOC_COLORS = ['#2563eb','#16a34a','#dc2626','#9333ea','#ea580c','#0891b2','#be185d'];
+
+let docs        = [];
+let pages       = [];
+let primaryIdx  = 0;   // active page shown in viewer
+let anchorIdx   = 0;   // shift-click anchor
+let selectedSet = new Set();
+let dragSrcIdx  = null;
+let statusTimer = null;
+let thumbSize   = 2; // 0=small, 1=medium, 2=large (default)
+
+const sidebar    = document.getElementById('sidebar');
+const canvas     = document.getElementById('page-canvas');
+const dropZone   = document.getElementById('drop-zone');
+const statusEl   = document.getElementById('status');
+const pageInfoEl = document.getElementById('page-info');
+const selInfoEl  = document.getElementById('sel-info');
+const viewer     = document.getElementById('viewer');
+
+function setStatus(msg, ms = 3000) {
+  clearTimeout(statusTimer);
+  statusEl.textContent = msg;
+  if (ms) statusTimer = setTimeout(() => { statusEl.textContent = ''; }, ms);
+}
+
+function updateInfo() {
+  const n = selectedSet.size;
+  selInfoEl.textContent = n > 1 ? `${n} pages selected` : '';
+  pageInfoEl.textContent = pages.length ? `Page ${primaryIdx + 1} / ${pages.length}` : '';
+}
+
+/* ── Selection helpers ── */
+function selectOnly(idx) {
+  selectedSet.clear();
+  selectedSet.add(idx);
+  primaryIdx = idx;
+  anchorIdx  = idx;
+}
+function ctrlSelect(idx) {
+  if (selectedSet.has(idx)) {
+    selectedSet.delete(idx);
+    if (primaryIdx === idx) {
+      const arr = [...selectedSet];
+      primaryIdx = arr.length ? arr[arr.length - 1] : Math.max(0, idx - 1);
+    }
+  } else {
+    selectedSet.add(idx);
+    primaryIdx = idx;
+  }
+  anchorIdx = idx;
+}
+function shiftSelect(idx) {
+  const lo = Math.min(anchorIdx, idx);
+  const hi = Math.max(anchorIdx, idx);
+  for (let i = lo; i <= hi; i++) selectedSet.add(i);
+  primaryIdx = idx;
+}
+
+/* ── Thumbnail sizes ── */
+const THUMB_SCALES = [0.09, 0.13, 0.17]; // small, medium, large
+const SIDEBAR_WIDTHS = ['90px', '120px', '152px'];
+const THUMB_SIZE_LABELS = ['Small', 'Medium', 'Large'];
+
+function applyThumbSize() {
+  document.documentElement.style.setProperty('--sidebar-w', SIDEBAR_WIDTHS[thumbSize]);
+}
+
+/* ── Thumbnail render ── */
+async function renderThumbnail(wrap, pg) {
+  const pdfPage = await docs[pg.docIdx].pdfDoc.getPage(pg.pageIdx + 1);
+  const rot = (pg.rotation + pdfPage.rotate) % 360;
+  const vp  = pdfPage.getViewport({ scale: THUMB_SCALES[thumbSize], rotation: rot });
+  const c   = wrap.querySelector('canvas');
+  if (!c) return;
+  c.width = vp.width; c.height = vp.height;
+  await pdfPage.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+}
+
+/* ── Main page render ── */
+async function renderPage(idx) {
+  if (!pages.length) return;
+  const pg      = pages[idx];
+  const pdfPage = await docs[pg.docIdx].pdfDoc.getPage(pg.pageIdx + 1);
+  const rot     = (pg.rotation + pdfPage.rotate) % 360;
+  const nat     = pdfPage.getViewport({ scale: 1 });
+  const scale   = Math.min(2.5, (viewer.clientWidth - 48) / nat.width, (viewer.clientHeight - 48) / nat.height);
+  const vp      = pdfPage.getViewport({ scale, rotation: rot });
+  canvas.width  = vp.width;
+  canvas.height = vp.height;
+  canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+  await pdfPage.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+}
+
+/* ── Sidebar render ── */
+async function renderSidebar(scrollToActive = false) {
+  sidebar.innerHTML = '';
+  let lastDocIdx = -1;
+
+  for (let i = 0; i < pages.length; i++) {
+    const pg = pages[i];
+
+    if (pg.docIdx !== lastDocIdx) {
+      lastDocIdx = pg.docIdx;
+      const lbl = document.createElement('div');
+      lbl.className = 'doc-label';
+      lbl.style.color = docs[pg.docIdx].color;
+      lbl.textContent = docs[pg.docIdx].name;
+      lbl.title = docs[pg.docIdx].name;
+      sidebar.appendChild(lbl);
+    }
+
+    const wrap = document.createElement('div');
+    const isPrimary = i === primaryIdx;
+    const isInSel   = selectedSet.has(i) && selectedSet.size > 1;
+    wrap.className  = 'thumb-wrap'
+      + (isPrimary ? ' selected' : '')
+      + (isInSel   ? ' in-selection' : '');
+    wrap.draggable  = true;
+    wrap.dataset.idx = i;
+
+    // Doc badge
+    const badge = document.createElement('div');
+    badge.className = 'doc-badge';
+    badge.style.background = docs[pg.docIdx].color;
+    badge.textContent = pg.docIdx + 1;
+    wrap.appendChild(badge);
+
+    // Checkmark
+    const check = document.createElement('div');
+    check.className = 'check-mark';
+    wrap.appendChild(check);
+
+    // Canvas
+    const c = document.createElement('canvas');
+    wrap.appendChild(c);
+
+    // Page number
+    const num = document.createElement('div');
+    num.className = 'thumb-num';
+    num.textContent = i + 1;
+    wrap.appendChild(num);
+
+    // Render async
+    renderThumbnail(wrap, pg);
+
+    /* Click selection */
+    wrap.addEventListener('mousedown', e => e.preventDefault());
+    wrap.addEventListener('click', async e => {
+      if (e.shiftKey) {
+        shiftSelect(i);
+      } else if (e.ctrlKey || e.metaKey) {
+        ctrlSelect(i);
+      } else {
+        selectOnly(i);
+      }
+      if (!selectedSet.size) { selectedSet.add(primaryIdx); }
+      await renderSidebar();
+      await renderPage(primaryIdx);
+      updateButtons();
+      updateInfo();
+    });
+
+    /* Drag & drop */
+    wrap.addEventListener('dragstart', e => {
+      dragSrcIdx = i;
+      e.dataTransfer.effectAllowed = 'move';
+      setTimeout(() => wrap.classList.add('dragging'), 0);
+    });
+    wrap.addEventListener('dragend', () => {
+      wrap.classList.remove('dragging');
+      dragSrcIdx = null;
+    });
+    wrap.addEventListener('dragover', e => {
+      e.preventDefault();
+      document.querySelectorAll('.thumb-wrap').forEach(w => w.classList.remove('drag-over'));
+      wrap.classList.add('drag-over');
+    });
+    wrap.addEventListener('dragleave', () => wrap.classList.remove('drag-over'));
+    wrap.addEventListener('drop', async e => {
+      e.preventDefault();
+      wrap.classList.remove('drag-over');
+      const from = dragSrcIdx;
+      const to   = i;
+      if (from === null || from === to) return;
+
+      // Drag selected group if dragging from within selection
+      const moving = (selectedSet.has(from) && selectedSet.size > 1)
+        ? [...selectedSet].sort((a, b) => a - b)
+        : [from];
+
+      const movedPages = moving.map(idx => pages[idx]);
+      const remaining  = pages.filter((_, idx) => !moving.includes(idx));
+      const insertAt   = to - moving.filter(m => m < to).length;
+      remaining.splice(insertAt, 0, ...movedPages);
+      pages = remaining;
+
+      selectedSet = new Set();
+      for (let j = insertAt; j < insertAt + movedPages.length; j++) selectedSet.add(j);
+      primaryIdx = insertAt;
+      anchorIdx  = insertAt;
+
+      await renderSidebar(true);
+      await renderPage(primaryIdx);
+      updateButtons();
+      updateInfo();
+      setStatus(`Moved ${movedPages.length} page${movedPages.length > 1 ? 's' : ''}`);
+    });
+
+    sidebar.appendChild(wrap);
+
+    if (scrollToActive && i === primaryIdx) {
+      requestAnimationFrame(() => wrap.scrollIntoView({ block: 'nearest' }));
+    }
+  }
+
+  updateInfo();
+}
+
+/* ── Buttons ── */
+function updateButtons() {
+  const has      = pages.length > 0;
+  const selCount = selectedSet.size;
+  const single   = selCount <= 1;
+  // Allow delete whenever there's more than 1 page total and at least 1 selected
+  // (don't block based on selCount vs pages.length — that caused post-save lock)
+  const canDel   = pages.length > 1 && selCount > 0;
+
+  document.getElementById('btn-rot-left').disabled  = !has;
+  document.getElementById('btn-rot-right').disabled = !has;
+  document.getElementById('btn-save').disabled      = !has;
+  document.getElementById('btn-save-as').disabled   = !has;
+  document.getElementById('btn-delete').disabled    = !canDel;
+  document.getElementById('btn-move-up').disabled   = !has || !single || primaryIdx === 0;
+  document.getElementById('btn-move-down').disabled = !has || !single || primaryIdx === pages.length - 1;
+}
+
+/* ── Rotate ── */
+document.getElementById('btn-rot-left').addEventListener('click', async () => {
+  const targets = selectedSet.size > 1 ? [...selectedSet] : [primaryIdx];
+  targets.forEach(i => { pages[i].rotation = (pages[i].rotation - 90 + 360) % 360; });
+  await renderSidebar(); await renderPage(primaryIdx);
+  setStatus(`Rotated ${targets.length} page${targets.length > 1 ? 's' : ''} left`);
+});
+
+document.getElementById('btn-rot-right').addEventListener('click', async () => {
+  const targets = selectedSet.size > 1 ? [...selectedSet] : [primaryIdx];
+  targets.forEach(i => { pages[i].rotation = (pages[i].rotation + 90) % 360; });
+  await renderSidebar(); await renderPage(primaryIdx);
+  setStatus(`Rotated ${targets.length} page${targets.length > 1 ? 's' : ''} right`);
+});
+
+/* ── Delete ── */
+document.getElementById('btn-delete').addEventListener('click', async () => {
+  if (!selectedSet.size || pages.length <= selectedSet.size) return;
+  const toDelete = [...selectedSet].sort((a, b) => b - a);
+  toDelete.forEach(i => pages.splice(i, 1));
+  primaryIdx = Math.min(Math.min(...toDelete), pages.length - 1);
+  anchorIdx  = primaryIdx;
+  selectedSet = new Set([primaryIdx]);
+  await renderSidebar(); await renderPage(primaryIdx); updateButtons(); updateInfo();
+  setStatus(`Deleted ${toDelete.length} page${toDelete.length > 1 ? 's' : ''}`);
+});
+
+/* ── Move ── */
+document.getElementById('btn-move-up').addEventListener('click', async () => {
+  if (primaryIdx === 0) return;
+  [pages[primaryIdx - 1], pages[primaryIdx]] = [pages[primaryIdx], pages[primaryIdx - 1]];
+  primaryIdx--;
+  selectedSet = new Set([primaryIdx]); anchorIdx = primaryIdx;
+  await renderSidebar(true); await renderPage(primaryIdx); updateButtons(); updateInfo();
+  setStatus('Moved up');
+});
+
+document.getElementById('btn-move-down').addEventListener('click', async () => {
+  if (primaryIdx === pages.length - 1) return;
+  [pages[primaryIdx], pages[primaryIdx + 1]] = [pages[primaryIdx + 1], pages[primaryIdx]];
+  primaryIdx++;
+  selectedSet = new Set([primaryIdx]); anchorIdx = primaryIdx;
+  await renderSidebar(true); await renderPage(primaryIdx); updateButtons(); updateInfo();
+  setStatus('Moved down');
+});
+
+/* ── Save helpers ── */
+function defaultFilename() {
+  return docs.length > 1 ? 'merged.pdf' : 'edited.pdf';
+}
+
+async function buildPDF() {
+  const loadOpts = { ignoreEncryption: true, throwOnInvalidObject: false };
+  try {
+    // Fast path: vector copy via pdf-lib
+    const srcDocs = await Promise.all(
+      docs.map(d => PDFLib.PDFDocument.load(d.bytes, loadOpts))
+    );
+    const newDoc = await PDFLib.PDFDocument.create();
+    for (const pg of pages) {
+      const [copied] = await newDoc.copyPages(srcDocs[pg.docIdx], [pg.pageIdx]);
+      if (pg.rotation !== 0) {
+        const cur = copied.getRotation ? copied.getRotation().angle : 0;
+        copied.setRotation(PDFLib.degrees((cur + pg.rotation) % 360));
+      }
+      newDoc.addPage(copied);
+    }
+    return await newDoc.save({ useObjectStreams: false });
+  } catch (vectorErr) {
+    console.warn('Vector copy failed, rasterising:', vectorErr.message);
+    setStatus('Rasterising pages…', 0);
+    const newDoc    = await PDFLib.PDFDocument.create();
+    const offscreen = document.createElement('canvas');
+    for (let i = 0; i < pages.length; i++) {
+      const pg      = pages[i];
+      const pdfPage = await docs[pg.docIdx].pdfDoc.getPage(pg.pageIdx + 1);
+      const rot     = (pg.rotation + pdfPage.rotate) % 360;
+      const scale   = 2;
+      const vp      = pdfPage.getViewport({ scale, rotation: rot });
+      offscreen.width = vp.width; offscreen.height = vp.height;
+      const ctx = offscreen.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, vp.width, vp.height);
+      await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+      const pngBytes = Uint8Array.from(
+        atob(offscreen.toDataURL('image/png').split(',')[1]), c => c.charCodeAt(0)
+      );
+      const pngImage = await newDoc.embedPng(pngBytes);
+      const ptW = vp.width / scale, ptH = vp.height / scale;
+      newDoc.addPage([ptW, ptH]).drawImage(pngImage, { x: 0, y: 0, width: ptW, height: ptH });
+      setStatus(`Rasterising… ${i + 1} / ${pages.length}`, 0);
+    }
+    return await newDoc.save({ useObjectStreams: false });
+  }
+}
+
+async function triggerDownload(outBytes, filename) {
+  // Try native Save As dialog (Chrome 86+, Edge 86+)
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description: 'PDF Document', accept: { 'application/pdf': ['.pdf'] } }]
+      });
+      const writable = await handle.createWritable();
+      await writable.write(new Blob([outBytes], { type: 'application/pdf' }));
+      await writable.close();
+      return;
+    } catch (err) {
+      if (err.name === 'AbortError') return; // user cancelled — don't fall through
+      console.warn('showSaveFilePicker failed, using fallback:', err);
+    }
+  }
+  // Fallback: plain download
+  const url = URL.createObjectURL(new Blob([outBytes], { type: 'application/pdf' }));
+  const a   = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+async function doSave(saveAs = false) {
+  setStatus('Building PDF…', 0);
+  try {
+    const outBytes = await buildPDF();
+    let filename = defaultFilename();
+
+    if (saveAs) {
+      if (window.showSaveFilePicker) {
+        // Native dialog handles the name — triggerDownload will use it
+        await triggerDownload(outBytes, filename);
+      } else {
+        // Prompt fallback for Firefox / Safari
+        const input = prompt('Save as:', filename);
+        if (input === null) { updateButtons(); return; } // cancelled
+        filename = input.trim().replace(/[/\\?%*:|"<>]/g, '_');
+        if (!filename.toLowerCase().endsWith('.pdf')) filename += '.pdf';
+        await triggerDownload(outBytes, filename);
+      }
+    } else {
+      await triggerDownload(outBytes, filename);
+    }
+
+    setStatus('Saved!', 3000);
+    updateButtons();
+  } catch (e) {
+    const msg = e && e.message ? e.message : String(e);
+    setStatus('Save error: ' + msg, 12000);
+    console.error('Save failed:', e);
+    updateButtons();
+  }
+}
+
+document.getElementById('btn-save').addEventListener('click', () => doSave(false));
+document.getElementById('btn-save-as').addEventListener('click', () => doSave(true));
+
+/* ── Keyboard ── */
+document.addEventListener('keydown', async e => {
+  if (!pages.length) return;
+  if (['INPUT','BUTTON','TEXTAREA'].includes(e.target.tagName)) return;
+
+  const isUp   = e.key === 'ArrowUp'   || e.key === 'ArrowLeft';
+  const isDown = e.key === 'ArrowDown' || e.key === 'ArrowRight';
+
+  if (isUp || isDown) {
+    e.preventDefault();
+    const next = Math.max(0, Math.min(pages.length - 1, primaryIdx + (isDown ? 1 : -1)));
+    if (next === primaryIdx) return;
+    if (e.shiftKey) shiftSelect(next); else selectOnly(next);
+    await renderSidebar(true);
+    await renderPage(primaryIdx);
+    updateButtons(); updateInfo();
+    sidebar.querySelectorAll('.thumb-wrap')[primaryIdx]?.scrollIntoView({ block: 'nearest' });
+  }
+
+  if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
+    e.preventDefault();
+    for (let i = 0; i < pages.length; i++) selectedSet.add(i);
+    anchorIdx = 0;
+    await renderSidebar(); updateButtons(); updateInfo();
+  }
+
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (selectedSet.size > 0 && pages.length > selectedSet.size) {
+      document.getElementById('btn-delete').click();
+    }
+  }
+});
+
+/* ── Scroll on sidebar: Ctrl+Scroll = resize thumbs, plain scroll = navigate ── */
+sidebar.addEventListener('wheel', async e => {
+  if (!pages.length && !e.ctrlKey) return;
+  e.preventDefault();
+
+  if (e.ctrlKey || e.metaKey) {
+    // Ctrl+scroll: cycle thumbnail size
+    const dir = e.deltaY > 0 ? -1 : 1; // scroll up = bigger, down = smaller
+    const prev = thumbSize;
+    thumbSize = Math.max(0, Math.min(2, thumbSize + dir));
+    if (thumbSize === prev) return;
+    applyThumbSize();
+    await renderSidebar(true);
+    setStatus(`Thumbnails: ${THUMB_SIZE_LABELS[thumbSize]}`, 1500);
+    return;
+  }
+
+  // Plain scroll: navigate pages
+  if (!pages.length) return;
+  const next = Math.max(0, Math.min(pages.length - 1, primaryIdx + (e.deltaY > 0 ? 1 : -1)));
+  if (next === primaryIdx) return;
+  selectOnly(next);
+  await renderSidebar(true);
+  await renderPage(primaryIdx);
+  updateButtons(); updateInfo();
+  sidebar.querySelectorAll('.thumb-wrap')[primaryIdx]?.scrollIntoView({ block: 'nearest' });
+}, { passive: false });
+
+/* ── Scroll on viewer: navigate pages at edges ── */
+viewer.addEventListener('wheel', async e => {
+  if (!pages.length) return;
+  const atTop    = viewer.scrollTop <= 1;
+  const atBottom = viewer.scrollTop + viewer.clientHeight >= viewer.scrollHeight - 2;
+  const goDown   = e.deltaY > 0;
+  const goUp     = e.deltaY < 0;
+  if ((goDown && atBottom) || (goUp && atTop)) {
+    e.preventDefault();
+    const next = Math.max(0, Math.min(pages.length - 1, primaryIdx + (goDown ? 1 : -1)));
+    if (next === primaryIdx) return;
+    selectOnly(next);
+    await renderSidebar(true);
+    await renderPage(primaryIdx);
+    viewer.scrollTop = 0;
+    updateButtons(); updateInfo();
+    sidebar.querySelectorAll('.thumb-wrap')[primaryIdx]?.scrollIntoView({ block: 'nearest' });
+  }
+}, { passive: false });
+
+/* ── Add PDF ── */
+async function addPDF(bytes, name) {
+  setStatus('Loading…', 0);
+  // pdf.js: ignore encryption so encrypted PDFs still render
+  const pdfDoc   = await pdfjsLib.getDocument({
+    data: bytes.slice(),
+    password: '',
+    cMapUrl: CMAP_URL,
+    cMapPacked: true,
+    standardFontDataUrl: STANDARD_FONT_DATA_URL,
+  }).promise;
+  const docIdx   = docs.length;
+  const shortName = name.replace(/\.pdf$/i, '').replace(/[_-]/g, ' ').slice(0, 18);
+  docs.push({ pdfDoc, bytes, name: shortName, color: DOC_COLORS[docIdx % DOC_COLORS.length] });
+  for (let i = 0; i < pdfDoc.numPages; i++) {
+    pages.push({ docIdx, pageIdx: i, rotation: 0 });
+  }
+  if (docs.length === 1) { primaryIdx = 0; anchorIdx = 0; selectedSet = new Set([0]); }
+  await renderSidebar(true);
+  await renderPage(primaryIdx);
+  dropZone.style.display = 'none';
+  canvas.style.display   = 'block';
+  setStatus(docs.length > 1 ? `${docs.length} PDFs · ${pages.length} pages total` : `${pdfDoc.numPages} page${pdfDoc.numPages !== 1 ? 's' : ''} loaded`, 4000);
+  updateButtons();
+}
+
+/* ── File inputs ── */
+document.getElementById('btn-open').addEventListener('click', () => document.getElementById('file-input').click());
+document.getElementById('btn-open2').addEventListener('click', () => document.getElementById('file-input').click());
+document.getElementById('btn-merge').addEventListener('click', () => document.getElementById('merge-input').click());
+document.getElementById('drop-zone').addEventListener('click', e => {
+  if (e.target.id === 'btn-open2') return;
+  document.getElementById('file-input').click();
+});
+
+document.getElementById('file-input').addEventListener('change', async e => {
+  const file = e.target.files[0]; if (!file) return;
+  docs = []; pages = []; selectedSet = new Set(); primaryIdx = 0; anchorIdx = 0;
+  await addPDF(new Uint8Array(await file.arrayBuffer()), file.name);
+  e.target.value = '';
+});
+
+document.getElementById('merge-input').addEventListener('change', async e => {
+  for (const file of e.target.files) {
+    await addPDF(new Uint8Array(await file.arrayBuffer()), file.name);
+  }
+  e.target.value = '';
+});
+
+/* ── Drop onto viewer ── */
+viewer.addEventListener('dragover', e => {
+  if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); dropZone.classList.add('dragover'); }
+});
+viewer.addEventListener('dragleave', e => {
+  if (!viewer.contains(e.relatedTarget)) dropZone.classList.remove('dragover');
+});
+viewer.addEventListener('drop', async e => {
+  e.preventDefault(); dropZone.classList.remove('dragover');
+  const files = [...e.dataTransfer.files].filter(f => f.type === 'application/pdf');
+  if (!files.length) return;
+  for (const file of files) await addPDF(new Uint8Array(await file.arrayBuffer()), file.name);
+});
+
+// Apply initial thumbnail size on load
+applyThumbSize();
+</script>
+
+<!-- Ko-fi floating donate button (bottom-right) -->
+<script src='https://storage.ko-fi.com/cdn/scripts/overlay-widget.js'></script>
+<script>
+  kofiWidgetOverlay.draw('ptvartspace', {
+    'type': 'floating-chat',
+    'floating-chat.donateButton.text': 'Support me',
+    'floating-chat.donateButton.background-color': '#00b9fe',
+    'floating-chat.donateButton.text-color': '#fff'
+  });
+</script>
+</body>
+</html>
